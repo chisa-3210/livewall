@@ -223,7 +223,7 @@ enum LivePhotoConverter {
     private static func makeStillImageTimeAdaptor() throws -> AVAssetWriterInputMetadataAdaptor {
         let specification: [String: Any] = [
             kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String:
-                AVMetadataIdentifier.quickTimeMetadataStillImageTime.rawValue,
+                "mdta/com.apple.quicktime.still-image-time",
             kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType as String:
                 kCMMetadataBaseDataType_SInt8 as String
         ]
@@ -231,7 +231,7 @@ enum LivePhotoConverter {
         let status = CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
             allocator: kCFAllocatorDefault,
             metadataType: kCMMetadataFormatType_Boxed,
-            specifications: [specification] as CFArray,
+            metadataSpecifications: [specification] as CFArray,
             formatDescriptionOut: &formatDescription
         )
         guard status == noErr, let formatDescription else {
@@ -275,7 +275,7 @@ enum LivePhotoConverter {
 
         // XMP: apple:ContentIdentifier
         let metadata = CGImageMetadataCreateMutable()
-        var registrationError: CFError?
+        var registrationError: Unmanaged<CFError>?
         CGImageMetadataRegisterNamespaceForPrefix(
             metadata,
             "http://ns.apple.com/namespace/1.0/" as CFString,
