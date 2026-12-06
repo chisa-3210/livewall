@@ -11,6 +11,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  issues: write
 
 concurrency:
   group: livewall-build
@@ -42,6 +43,30 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             | tee xcodebuild.log
+
+      - name: Report build errors as issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Build errors (run ${{ github.run_number }})"
+            echo
+            if [ -f xcodebuild.log ]; then
+              echo '### error lines'
+              echo '```'
+              grep -n -E "error:|BUILD FAILED|The following build commands failed" xcodebuild.log | head -n 100 || true
+              echo '```'
+              echo
+              echo '### last 120 lines of xcodebuild.log'
+              echo '```'
+              tail -n 120 xcodebuild.log || true
+              echo '```'
+            else
+              echo "xcodebuild.log not found (failed before Build app step)"
+            fi
+          } > build-errors.md
+          gh issue create --title "Build failed: run ${{ github.run_number }}" --body-file build-errors.md || true
 
       - name: Package IPA
         run: |
