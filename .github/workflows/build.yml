@@ -1,0 +1,123 @@
+name: Build LiveWall IPA & AltStore Source
+
+# 手動実行（Actionsタブの「Run workflow」）でも、mainへのpushでも動く
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+# Release作成とGitHub Pages公開に必要
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: livewall-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project LiveWall.xcodeproj \
+            -scheme LiveWall \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee xcodebuild.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build -type d -name 'LiveWall.app' | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "LiveWall.app が見つかりません" >&2
+            exit 1
+          fi
+          rm -rf Payload LiveWall.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          /usr/bin/zip -qry LiveWall.ipa Payload
+          ls -lh LiveWall.ipa
+
+      - name: Generate AltStore source (apps.json)
+        run: |
+          set -euo pipefail
+          SIZE="$(stat -f%z LiveWall.ipa)"
+          VERSION_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          export SIZE VERSION_DATE
+          python3 - <<'PY'
+          import json, os
+          repo = os.environ["GITHUB_REPOSITORY"]
+          source = {
+              "name": "LiveWall Source",
+              "identifier": "app.livewall.source",
+              "apiVersion": "v2",
+              "apps": [
+                  {
+                      "name": "LiveWall",
+                      "bundleIdentifier": "app.livewall.converter",
+                      "developerName": "Chiaki",
+                      "subtitle": "動画をLive Photoに変換して壁紙にするアプリ",
+                      "localizedDescription": "自分で選んだ動画をiPhoneの縦長サイズ（9:19.5）に中央クロップし、3/5/8秒に切り出して、Live Photoとして写真アプリに保存します。保存したLive Photoは「設定 ＞ 壁紙」からロック画面の壁紙に設定できます。",
+                      "iconURL": "",
+                      "tintColor": "#7C5CFF",
+                      "screenshotURLs": [],
+                      "version": "1.0",
+                      "versionDate": os.environ["VERSION_DATE"],
+                      "versionDescription": "最初のリリース",
+                      "downloadURL": f"https://github.com/{repo}/releases/latest/download/LiveWall.ipa",
+                      "size": int(os.environ["SIZE"]),
+                  }
+              ],
+              "news": [],
+          }
+          with open("apps.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          print(json.dumps(source, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0
+          name: LiveWall 1.0
+          files: |
+            LiveWall.ipa
+            apps.json
+          fail_on_unmatched_files: true
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Prepare Pages site (apps.json)
+        run: |
+          mkdir -p site
+          cp apps.json site/apps.json
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
